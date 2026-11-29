@@ -9,7 +9,7 @@ import numpy as np, soundfile as sf
 SR = 44100
 
 
-def build_mix(total, voice_clips, intense_spans, booms, cuts, arrows, out_wav, seed=0, genre='myth'):
+def build_mix(total, voice_clips, intense_spans, booms, cuts, arrows, out_wav, seed=0, genre='myth', stings=()):
     rng = np.random.default_rng(seed)
     N = int(total * SR) + SR
     t = np.arange(N) / SR
@@ -134,6 +134,10 @@ def build_mix(total, voice_clips, intense_spans, booms, cuts, arrows, out_wav, s
         return np.sin(2 * np.pi * np.cumsum(f) / SR) * np.exp(-tt * 1.6) + 0.8 * noise(len(tt), 60) * np.exp(-tt * 2.5)
     for b in booms:
         add(sfx, boom(), b, 0.5 if genre != 'ghost' else 0.35)
+    for s0 in stings:   # jump-scare sting: dissonant cluster + noise burst
+        n = int(1.6 * SR); tt = np.arange(n) / SR
+        cl = sum(np.sin(2 * np.pi * f * tt) for f in (311, 330, 466, 494, 698)) * np.exp(-tt * 2.2)
+        add(sfx, cl * 0.25 + noise(n, 2) * np.exp(-tt * 9) * 0.6, s0 - 0.02, 0.7)
     if genre != 'ghost':
         for c in cuts:
             n = int(0.4 * SR)

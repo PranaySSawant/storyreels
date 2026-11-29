@@ -115,6 +115,11 @@ PRESETS = {
     'revolutionary':   dict(gender='m', skin=(196, 140, 100), hair=(20, 16, 16), mustache=True, crown='fedora', cloth=(90, 70, 50), young=True),
     'gandhi_cap':      dict(gender='m', skin=(186, 128, 90), hair=(20, 16, 16), mustache=True, crown='topi', cloth=(236, 232, 220)),
     'warrior_queen':   dict(gender='f', skin=(214, 158, 118), hair=(22, 18, 18), crown='safa', turban=(232, 120, 30), tilak='bindi', cloth=(150, 30, 50), armor=True),
+    # --- modern horror / thriller ---
+    'modern_man':      dict(gender='m', skin=(196, 140, 104), hair=(20, 16, 16), crown='none', cloth=(52, 74, 110), young=True, collar=True, short_hair=True, no_earrings=True),
+    'modern_woman':    dict(gender='f', skin=(214, 160, 122), hair=(20, 16, 16), crown='none', cloth=(140, 40, 70), tilak='bindi'),
+    'ticket_checker':  dict(gender='m', skin=(170, 186, 190), hair=(220, 220, 214), mustache=True, crown='none', cloth=(22, 22, 28), buttons=True, glow=(150, 255, 210), ghost=True, short_hair=True, no_earrings=True),
+    'old_woman_ghost': dict(gender='f', skin=(200, 206, 204), hair=(230, 230, 226), veil=(200, 204, 200), glow=(150, 255, 210), ghost=True),
     'tribal_youth':    dict(gender='m', skin=(132, 86, 58), hair=(18, 14, 12), crown='none', cloth=(120, 78, 40), young=True, tilak=None),
     'villager_man':    dict(gender='m', skin=(160, 104, 70), hair=(22, 18, 18), mustache=True, crown='turban', turban=(240, 240, 230), cloth=(210, 200, 180)),
     'villager_woman':  dict(gender='f', skin=(196, 140, 100), hair=(22, 18, 18), veil=(200, 70, 60), tilak='bindi'),
@@ -176,6 +181,8 @@ def bust(c, mouth=0, blink=False, mood=None):
         p.poly([(220, 400), (500, 400), (600, 700), (640, 1100), (520, 1000), (474, 600), (246, 600), (200, 1000), (80, 1100), (120, 700)], hair)
     elif fem:
         p.poly([(222, 430), (498, 430), (540, 760), (560, 1040), (480, 1060), (474, 600), (246, 600), (240, 1060), (160, 1040), (180, 760)], hair)
+    elif c.get('short_hair'):
+        p.poly([(226, 420), (494, 420), (500, 520), (480, 470), (240, 470), (220, 520)], hair)
     else:
         p.poly([(222, 430), (498, 430), (522, 700), (514, 805), (470, 795), (474, 600), (246, 600), (250, 795), (206, 805), (198, 700)], hair)
     # torso
@@ -188,6 +195,8 @@ def bust(c, mouth=0, blink=False, mood=None):
         p.poly([(210, 850), (510, 850), (470, 900), (360, 940), (250, 900)], skin)
         p.line([(250, 900), (360, 940), (470, 900)], GOLD, 6)
         p.poly([(420, 860), (600, 880), (720, 1000), (720, 1280), (560, 1280)], dk(body, 0.8))
+    if c.get('collar'):
+        p.poly([(270, 850), (360, 930), (330, 960), (250, 880)], dk(body, 1.25)); p.poly([(450, 850), (360, 930), (390, 960), (470, 880)], dk(body, 1.25))
     if c.get('buttons'):
         for y in range(920, 1280, 70):
             p.ell(350, y, 370, y + 20, GOLD)
@@ -207,13 +216,14 @@ def bust(c, mouth=0, blink=False, mood=None):
     # neck
     nw = 0 if not fem else 12
     p.poly([(315 + nw, 660), (405 - nw, 660), (418 - nw, 868), (302 + nw, 868)], sd)
-    p.arc((262, 700, 458, 905), 25, 155, GOLD, 7)
-    p.ell(350, 888, 370, 908, RED)
+    if not c.get('no_earrings'):
+        p.arc((262, 700, 458, 905), 25, 155, GOLD, 7)
+        p.ell(350, 888, 370, 908, RED)
     # ears
     if not veil:
         er = 22 if c.get('muzzle') else 0
         p.ell(208 - er, 505 - er, 242, 585, sd); p.ell(478, 505 - er, 512 + er, 585, sd)
-        for x in (225, 495):
+        for x in (225, 495) if not c.get('no_earrings') else ():
             p.ell(x - 14, 578, x + 14, 606, None, GOLD, 5); p.ell(x - 5, 596, x + 5, 606, RED)
     # face
     if fem or c.get('young'):
@@ -250,7 +260,7 @@ def bust(c, mouth=0, blink=False, mood=None):
             p.line([(cx - 30, 556), (cx - 24, 566)] if outer < 0 else [(cx + 30, 556), (cx + 24, 566)], DARK, 3)
         else:
             p.ell(cx - 32, 533, cx + 32, 561, (250, 246, 238))
-            if c.get('glow') and c.get('gender') != 'f':
+            if c.get('glow') and (c.get('gender') != 'f' or c.get('ghost')):
                 g = c['glow']
                 p.ell(cx - 15, 532, cx + 15, 562, g)
                 p.ell(cx - 6, 540, cx + 6, 554, (230, 255, 240))
@@ -635,12 +645,51 @@ def bg_haunted():
     return im
 
 
+def bg_train_platform():
+    im = vgrad([(0, (4, 6, 10)), (600, (16, 22, 30)), (1280, (8, 10, 12))]).convert('RGBA')
+    d = SD(im)
+    d.polygon([(0, 260), (720, 200), (720, 230), (0, 290)], fill=(30, 34, 40))          # roof
+    for x in (90, 330, 570):
+        d.rectangle([x, 230, x + 22, 1000], fill=(26, 30, 36))                       # pillars
+    for x in (180, 450):                                                             # tube lights
+        d.rectangle([x, 270, x + 120, 282], fill=(220, 240, 230))
+        glow(im, x + 60, 300, 120, (180, 230, 210), 70)
+    d = SD(im)
+    d.rectangle([120, 420, 340, 500], fill=(20, 40, 60)); d.rectangle([130, 430, 330, 490], fill=(255, 190, 60))   # board
+    d.rectangle([0, 1000, W, H], fill=(36, 36, 40))                                  # platform
+    d.rectangle([0, 1000, W, 1016], fill=(220, 200, 60))                             # yellow edge
+    d.rectangle([0, 1080, W, 1280], fill=(14, 12, 12))                               # tracks pit
+    for y in (1120, 1200):
+        d.line([(0, y), (W, y - 20)], fill=(110, 110, 116), width=6)
+    for x in range(-40, 760, 80):
+        d.line([(x, 1100), (x + 30, 1240)], fill=(50, 40, 34), width=10)
+    clouds(im, 10, 900, 1250, (160, 180, 190), 50, 31)
+    return im
+
+
+def bg_train_inside():
+    im = vgrad([(0, (8, 14, 14)), (700, (22, 34, 34)), (1280, (10, 14, 14))]).convert('RGBA')
+    d = SD(im)
+    for x in (40, 380):                                                              # windows
+        d.rectangle([x, 330, x + 300, 640], fill=(6, 8, 14))
+        d.rectangle([x, 330, x + 300, 640], outline=(70, 80, 80), width=8)
+        d.line([(x, 485), (x + 300, 485)], fill=(70, 80, 80), width=5)
+    d.rectangle([0, 150, W, 175], fill=(60, 70, 70))                                 # luggage rack
+    for x in range(30, 720, 60):
+        d.line([(x, 175), (x, 210)], fill=(130, 140, 140), width=3); d.ellipse([x - 12, 205, x + 12, 235], outline=(150, 160, 160), width=3)  # handles
+    d.rectangle([0, 860, W, 980], fill=(40, 70, 90))                                 # seats
+    d.rectangle([0, 980, W, H], fill=(20, 26, 26))
+    d.rectangle([250, 120, 470, 132], fill=(200, 230, 210)); glow(im, 360, 140, 140, (160, 220, 200), 60)
+    return im
+
+
 BG_FUNCS = {
     'palace_red': lambda: bg_palace('palace_red'), 'palace_blue': lambda: bg_palace('palace_blue'),
     'temple': lambda: bg_palace('temple'), 'patal': lambda: bg_palace('patal'),
     'battlefield': bg_dusk, 'battlefield_dark': lambda: bg_dusk(True),
     'night': bg_night, 'forest': bg_forest, 'river': bg_river, 'sky': bg_sky,
     'fort_ruins': bg_fort_ruins, 'village_night': bg_village_night, 'haunted': bg_haunted,
+    'train_platform': bg_train_platform, 'train_inside': bg_train_inside,
 }
 BACKGROUNDS = tuple(BG_FUNCS)
 

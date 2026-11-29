@@ -8,6 +8,9 @@ on:
       after_genre:
         description: 'genre before the trial one (ghost -> myth, myth -> history, history -> ghost)'
         default: 'ghost'
+      episode:
+        description: 'render this episode JSON from the repo instead of writing a new one'
+        default: ''
 permissions:
   contents: write
 jobs:
@@ -42,6 +45,12 @@ jobs:
           python - <<'PY'
           import json, subprocess, os
           from storyreels import main, writer, render, notify
+          if '${{ inputs.episode }}':
+              ep = json.load(open('${{ inputs.episode }}'))
+              mp4, cover, dur = render.render_episode(ep, 'trial/work', 'trial/TEST_' + ep['story_id'] + '.mp4')
+              print('rendered', round(dur, 1), 's')
+              json.dump(ep, open('trial/episode.json', 'w'), ensure_ascii=False, indent=1)
+              raise SystemExit(0)
           st = json.loads(subprocess.check_output(['git', 'show', 'origin/state:state.json']))
           st['next_source'] = '${{ inputs.source }}'
           st['last_genre'] = '${{ inputs.after_genre }}'

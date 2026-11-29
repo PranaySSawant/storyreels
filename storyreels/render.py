@@ -8,7 +8,21 @@ from .art import W, H, K, OW, OH, GOLD, GOLD_L, WHITE
 FPS = 30
 FONT = os.environ.get('FONT_SANS', '/usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf')
 SERIF = os.environ.get('FONT_SERIF', '/usr/share/fonts/truetype/noto/NotoSerifDevanagari-Bold.ttf')
+LATIN = os.environ.get('FONT_LATIN', '/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf')
 NARRATOR = {'name': 'सूत्रधार', 'voice': 'narrator'}
+
+
+def mixed_text(d, xy, text, size, fill, stroke=3, center_w=None):
+    """Draw text mixing Devanagari and Latin (A/B, digits) with the right font for each run."""
+    runs = re.findall(r'[A-Za-z]+|[^A-Za-z]+', text)
+    fonts = [font(LATIN if re.match(r'[A-Za-z]', r) else FONT, size) for r in runs]
+    widths = [d.textlength(r, font=f) for r, f in zip(runs, fonts)]
+    x, y = xy
+    if center_w is not None:
+        x = (center_w - sum(widths)) / 2
+    for r, f, w in zip(runs, fonts, widths):
+        d.text((x, y), r, font=f, fill=fill, stroke_width=stroke * K, stroke_fill=(0, 0, 0, 255))
+        x += w
 
 _fonts = {}
 
@@ -105,7 +119,9 @@ class Episode:
         (r'कमल|लक्ष्मी', 'myth', 'lotus'),
     ]
     KW_BATTLE = r'युद्ध|लड़ाई|सेना|सैनिक|तीर|बाण|हमला|तलवार|धनुष|महारथी|घेर|आक्रमण|रणभूमि|तोड़ दिया|प्रहार|भिड़'
-    KW_PLACE = r'वाड़ा|वाड़े|महल|हवेली|खंडहर|किला|किले|गाँव|गांव|मंदिर|घाट|कुआँ|बावली|सभा|दरबार|जंगल|वन '
+    KW_PLACE = r'वाड़ा|वाड़े|महल|हवेली|खंडहर|किला|किले|गाँव|गांव|मंदिर|घाट|कुआँ|बावली|सभा|दरबार|जंगल|वन |स्टेशन|प्लेटफ़ॉर्म|प्लेटफार्म|पटरि|ट्रेन|लोकल|डिब्बे'
+    KW_SCARE = r'अचानक|तभी|चीख|झटके से|एकदम से|धड़ाम'
+    KW_SHADOW = r'परछाई|परछाईं|साया|कोई पीछे|पीछे कोई|क़दमों|कदमों'
     KW_MOOD = [(r'डर|भय|काँप|चीख|सिहर|डरावन|भूत|बचाओ|वाचवा', 'scared'),
                (r'क्रोध|ग़ुस्सा|गुस्सा|ललकार|चेतावनी|नहीं छोड़ूँगा|मार डालूँगा', 'angry'),
                (r'रो |रोते|आँसू|दुख|शोक|मृत्यु|मर गया|बलिदान', 'sad'),
@@ -127,6 +143,15 @@ class Episode:
                 return cid
         return None
 
+    def _place_bg(self, text):
+        g = self.genre
+        return {'ghost': 'train_platform' if re.search(r'स्टेशन|प्लेटफ़ॉर्म|प्लेटफार्म|पटरि', text) and not re.search(r'डिब्बे|अंदर', text) else
+                ('train_inside' if re.search(r'ट्रेन|लोकल|डिब्बे', text) else
+                 ('fort_ruins' if re.search(r'वाड़ा|वाड़े|महल|हवेली|खंडहर|किला|किले', text) else
+                  ('forest' if re.search(r'जंगल|वन ', text) else 'village_night'))),
+                'history': 'fort_ruins' if re.search(r'खंडहर', text) else 'palace_red',
+                'myth': 'forest' if re.search(r'जंगल|वन ', text) else ('temple' if 'मंदिर' in text else 'palace_red')}[g]
+
     def clean_shots(self):
         """Pick each picture from what the line actually says:
         dialogue -> close-up of the speaker; narration about someone -> that person; places/things -> matching scene;
@@ -141,15 +166,19 @@ class Episode:
         default_bg = {'ghost': 'night', 'history': 'battlefield', 'myth': 'palace_red'}[g]
         main = self.ep.get('main_character') if self.ep.get('main_character') in self.chars else next(iter(self.chars))
         wides, symbols, last_char = 0, 0, main
+        cur_bg = self.lines[0]['shot'].get('bg') if self.lines and self.lines[0]['shot'].get('bg') in art.BACKGROUNDS else None
         for i, l in enumerate(self.lines):
             sh = l['shot']
             if sh['type'] in ('hook', 'end'):
                 continue
             text = l['text'].replace('*', '')
             sp = l['speaker']
-            if sp in self.chars:                                   # dialogue: always the speaker
-                bg = home.get(sp) or sh.get('bg') or default_bg
-                l['shot'] = dict(type='bust', char=sp, bg=bg, mood=self._mood(text, sh.get('mood')))
+            if sp not in self.chars and re.search(self.KW_PLACE, text):   # narration moved the story somewhere: follow it
+                cur_bg = self._place_bg(text)
+            if sp in self.chars:                                   # dialogue: always the speaker, where the story is now
+                bg = cur_bg or home.get(sp) or sh.get('bg') or default_bg
+                l['shot'] = dict(type='bust', char=sp, bg=bg, mood=self._mood(text, sh.get('mood')),
+                                 scare=bool(g == 'ghost' and re.search(self.KW_SCARE, text)))
                 last_char = sp
                 continue
             who = self._mentioned(text)
@@ -171,17 +200,16 @@ class Episode:
                 l['shot'] = dict(type='symbol', kind=kind, bg=default_bg)
                 symbols += 1
             elif place and not who and symbols < 3:                  # a place: show the place itself
-                pbg = {'ghost': 'fort_ruins' if re.search(r'वाड़ा|वाड़े|महल|हवेली|खंडहर|किला|किले', text) else
-                       ('forest' if re.search(r'जंगल|वन ', text) else 'village_night'),
-                       'history': 'fort_ruins' if re.search(r'खंडहर', text) else 'palace_red',
-                       'myth': 'forest' if re.search(r'जंगल|वन ', text) else ('temple' if 'मंदिर' in text else 'palace_red')}[g]
+                pbg = self._place_bg(text)
                 l['shot'] = dict(type='symbol', kind='place', bg=pbg)
                 symbols += 1
             else:                                                  # narration about a person (or the hero)
                 cid = who or last_char
-                bg = home.get(cid) or sh.get('bg') or default_bg
+                bg = cur_bg or home.get(cid) or sh.get('bg') or default_bg
                 l['shot'] = dict(type='bust', char=cid, bg=bg, mood=self._mood(text, sh.get('mood')))
                 last_char = cid
+            l['shot']['scare'] = bool(g == 'ghost' and re.search(self.KW_SCARE, text))
+            l['shot']['shadow'] = bool(g == 'ghost' and re.search(self.KW_SHADOW, text))
             if l['shot']['type'] == 'symbol' and l['shot']['kind'] not in self.SYMBOLS[g] + ('place',):
                 l['shot']['kind'] = self.DEFAULT_SYMBOL[g]
 
@@ -266,6 +294,7 @@ class Episode:
                     (sh.get('char') in self.params and self.params[sh['char']].get('ghost') and (i == 0 or self.lines[i - 1]['shot'].get('char') != sh.get('char'))):
                 booms.append(s0)
         booms += self.flashes
+        self.scares = [self.starts[i] for i, l in enumerate(self.lines) if l['shot'].get('scare')]
         merged = []
         for a, b in sorted(intense):
             if merged and a - merged[-1][1] < 1.0:
@@ -273,7 +302,8 @@ class Episode:
             else:
                 merged.append((a, b))
         audio.build_mix(self.total, [(f'{self.wd}/l{i:02d}.wav', s) for i, s in enumerate(self.starts)], merged, booms,
-                        [s[0] for s in self.spans[1:]], [a[0] for a in self.arrows], out_wav, seed=self.ep.get('part', 1), genre=self.ep.get('genre', 'myth'))
+                        [s[0] for s in self.spans[1:]], [a[0] for a in self.arrows], out_wav, seed=self.ep.get('part', 1), genre=self.ep.get('genre', 'myth'),
+                        stings=self.scares)
 
     # ---------------------------------------------------------------- visuals
     def assets(self):
@@ -384,10 +414,33 @@ class Episode:
         last = self.ep.get('part', 1) >= self.ep.get('total_parts', 1)
         top = 'समाप्त' if last else f"भाग {self.ep.get('part', 1) + 1} में..."
         f1 = font(FONT, 44)
-        d.text(((OW - d.textlength(top, font=f1)) / 2, 400 * K), top, font=f1, fill=WHITE + (255,), stroke_width=3 * K, stroke_fill=(0, 0, 0, 255))
-        f = font(SERIF, 84)
+        d.text(((OW - d.textlength(top, font=f1)) / 2, (400 if not self.ep.get('poll') else 210) * K), top, font=f1, fill=WHITE + (255,), stroke_width=3 * K, stroke_fill=(0, 0, 0, 255))
+        poll = self.ep.get('poll') or {}
+        f = font(SERIF, 84 if not poll else 70)
         lines, sp = layout(d, [(w, True) for w, _ in parse_words(card)], f, 640)
-        draw_words(d, lines, sp, f, 500, 120, 999, stroke=4)
+        draw_words(d, lines, sp, f, 480 if not poll else 300, 120 if not poll else 96, 999, stroke=4)
+        if poll:   # audience poll: comment A or B
+            if top:
+                pass
+            fq = font(FONT, 38); fo = font(FONT, 34)
+            q_lines, qsp = layout(d, [(w, False) for w, _ in parse_words(poll.get('question', ''))], fq, 620)
+            draw_words(d, q_lines, qsp, fq, 560, 54, 999)
+            y = 560 + 54 * len(q_lines) + 40
+            for tag, key, col in (('A', 'a', (200, 40, 40)), ('B', 'b', (40, 110, 200))):
+                txt = poll.get(key, '')
+                ol, osp = layout(d, [(w, False) for w, _ in parse_words(txt)], fo, 500)
+                h = 50 * len(ol) + 34
+                d.rounded_rectangle([60 * K, y * K, 660 * K, (y + h) * K], 22 * K, fill=col + (215,), outline=(255, 255, 255, 230), width=3 * K)
+                d.ellipse([78 * K, (y + h / 2 - 28) * K, 134 * K, (y + h / 2 + 28) * K], fill=(255, 255, 255, 240))
+                fl = font(LATIN, 38); tw = d.textlength(tag, font=fl)
+                d.text(((106 * K) - tw / 2, (y + h / 2 - 27) * K), tag, font=fl, fill=col + (255,))
+                for li, (ws, lw) in enumerate(ol):
+                    x = 150 * K
+                    for wi, w, g, ww in ws:
+                        d.text((x, (y + 14 + li * 50) * K), w, font=fo, fill=(255, 255, 255, 255), stroke_width=2 * K, stroke_fill=(0, 0, 0, 255))
+                        x += ww + osp
+                y += h + 26
+            mixed_text(d, (0, (y + 20) * K), 'कमेंट करें — A या B?', 40, GOLD_L + (255,), center_w=OW)
         foot = 'अगला भाग देखने के लिए फ़ॉलो करें' if not last else 'ऐसी और कहानियों के लिए फ़ॉलो करें'
         f3 = font(FONT, 30)
         d.text(((OW - d.textlength(foot, font=f3)) / 2, 1100 * K), foot, font=f3, fill=GOLD_L + (255,), stroke_width=3 * K, stroke_fill=(0, 0, 0, 255))
@@ -658,11 +711,32 @@ class Episode:
             ec = self.end_card(sh.get('card', '')).copy()
             ec.putalpha(ec.getchannel('A').point(lambda v: int(v * a)))
             im.alpha_composite(ec); self.embers(im, t, 9, 40)
+        if self.genre == 'ghost' and typ not in ('end',):
+            st = self.starts[i]
+            if sh.get('scare') and 0 <= t - st < 0.45:            # jump-scare: white flash + punch-in + shake
+                u = (t - st) / 0.45
+                if u < 0.12:
+                    im.alpha_composite(Image.new('RGBA', (OW, OH), (230, 255, 240, 200)))
+                shake = (rnd.randint(-14, 14), rnd.randint(-14, 14))
+            if sh.get('shadow'):                                  # a dark figure glides across the frame
+                u = (t - self.starts[i]) / max(self.durs[i], 0.5)
+                if 0 <= u <= 1:
+                    lay = Image.new('RGBA', (OW, OH), (0, 0, 0, 0)); dd = art.SD(lay)
+                    x = -150 + u * 1020
+                    dd.ellipse([x - 70, 420, x + 70, 560], fill=(0, 0, 0, 200)); dd.polygon([(x - 120, 1280), (x + 120, 1280), (x + 70, 540), (x - 70, 540)], fill=(0, 0, 0, 200))
+                    im.alpha_composite(lay.filter(ImageFilter.GaussianBlur(18 * K)))
+            fl = random.Random(int(t * 12)).random()              # failing-light flicker
+            if fl < 0.05:
+                im.alpha_composite(Image.new('RGBA', (OW, OH), (0, 0, 0, 150)))
         prog = min(1, ts / max(dur, 0.1))
+        if self.genre == 'ghost' and sh.get('scare') and typ != 'end' and 0 <= t - self.starts[i] < 0.45:
+            prog = 0; ts_punch = (t - self.starts[i]) / 0.45
         if illus:   # Ken Burns: alternate slow zoom-in / zoom-out with a gentle pan
             z = 1.04 + 0.08 * (prog if i % 2 == 0 else 1 - prog)
         else:
             z = 1.0 + 0.07 * prog
+        if self.genre == 'ghost' and sh.get('scare') and typ != 'end' and 0 <= t - self.starts[i] < 0.45:
+            z = 1.18 - 0.18 * ((t - self.starts[i]) / 0.45)     # punch-in that settles
         cw, ch = W / z, H / z
         cx, cy = W / 2 + shake[0] + pan, H / 2 - (0 if illus else 400 * (z - 1)) + shake[1]
         im = im.transform((OW, OH), Image.EXTENT, ((cx - cw / 2) * K, (cy - ch / 2) * K, (cx + cw / 2) * K, (cy + ch / 2) * K), Image.BILINEAR)
@@ -674,10 +748,23 @@ class Episode:
         if typ == 'hook':
             n = sum(1 for x in self.word_times(0) if x <= t)
             comp(im, self.hook_text(n))
-        if t < 0.3 or t > self.total - 0.6:
+        if self.ep.get('loop'):
+            if t > self.total - 0.7:                     # blend into the very first frame -> seamless replay
+                if not hasattr(self, '_first'):
+                    self._first = self.frame_raw(0.0)
+                a = (t - (self.total - 0.7)) / 0.7
+                im = Image.blend(im, self._first, min(1, a))
+        elif t < 0.3 or t > self.total - 0.6:
             a = max(0, min(1, min(t / 0.3, (self.total - t) / 0.6)))
             im = Image.blend(Image.new('RGBA', (OW, OH), (0, 0, 0, 255)), im, a)
         return im.convert('RGB')
+
+    def frame_raw(self, t):
+        loop = self.ep.get('loop'); self.ep['loop'] = False
+        try:
+            return self.frame(max(t, 0.3)).convert('RGBA')
+        finally:
+            self.ep['loop'] = loop
 
 
 _EP = None

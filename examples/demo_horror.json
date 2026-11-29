@@ -1,0 +1,31 @@
+{
+  "genre": "ghost",
+  "loop": true,
+  "story_id": "aakhri_local",
+  "story_title": "आख़िरी लोकल",
+  "part": 1,
+  "total_parts": 3,
+  "main_character": "aman",
+  "hook": "अगर रात *2:17* पर एक ऐसी लोकल आए... जो किसी टाइम-टेबल में नहीं है... क्या आप उसमें *चढ़ेंगे*?",
+  "hook_bg": "train_platform",
+  "characters": {
+    "aman":  {"name": "अमन", "preset": "modern_man", "voice": "young_man"},
+    "tc":    {"name": "टीसी", "preset": "ticket_checker", "voice": "old_man"},
+    "aurat": {"name": "वो औरत", "preset": "ghost_woman", "voice": "woman"}
+  },
+  "scenes": [
+    {"speaker": "narrator", "text": "मुंबई, दादर स्टेशन। रात के दो बजकर सत्रह मिनट। प्लेटफ़ॉर्म बिल्कुल *ख़ाली* था।", "shot": {"type": "symbol", "kind": "place", "bg": "train_platform"}},
+    {"speaker": "aman", "text": "आख़िरी ट्रेन तो कब की जा चुकी... अब *घर* कैसे जाऊँ?", "shot": {"type": "bust", "char": "aman", "bg": "train_platform", "mood": "sad"}},
+    {"speaker": "narrator", "text": "तभी पटरियों पर एक *रोशनी* चमकी... पर इंजन की कोई आवाज़ नहीं थी।", "shot": {"type": "symbol", "kind": "place", "bg": "train_platform"}},
+    {"speaker": "aman", "text": "ये ट्रेन... इसके बोर्ड पर तो कोई *नाम* ही नहीं है!", "shot": {"type": "bust", "char": "aman", "bg": "train_platform", "mood": "shock"}},
+    {"speaker": "tc", "text": "चढ़ जाओ बेटा... ये लोकल *सबको* उनके घर पहुँचाती है।", "shot": {"type": "bust", "char": "tc", "bg": "train_platform", "mood": "sly"}},
+    {"speaker": "narrator", "text": "अमन डिब्बे में बैठ गया। फिर उसने ग़ौर किया... किसी यात्री की *परछाई* नहीं थी।", "shot": {"type": "symbol", "kind": "place", "bg": "train_inside"}},
+    {"speaker": "narrator", "text": "अचानक सामने बैठी औरत ने धीरे से अपना *सिर* घुमाया...", "shot": {"type": "bust", "char": "aurat", "bg": "train_inside", "mood": "sly"}},
+    {"speaker": "aurat", "text": "बड़ी *देर* कर दी अमन... हम सब कब से तुम्हारा इंतज़ार कर रहे थे।", "shot": {"type": "bust", "char": "aurat", "bg": "train_inside", "mood": "sly"}},
+    {"speaker": "aman", "text": "आप... आप मेरा *नाम* कैसे जानती हैं?", "shot": {"type": "bust", "char": "aman", "bg": "train_inside", "mood": "scared"}}
+  ],
+  "cliffhanger": {"text": "अमन ने खिड़की से बाहर देखा... प्लेटफ़ॉर्म पर *वो ख़ुद* खड़ा था। रात के दो बजकर सत्रह मिनट...", "card": "दो अमन?"},
+  "poll": {"question": "प्लेटफ़ॉर्म पर खड़ा अमन कौन था?", "a": "असली अमन — ट्रेन में उसका भूत है", "b": "ट्रेन वाला अमन असली है — बाहर कुछ और है"},
+  "caption": "आख़िरी लोकल | भाग 1/3 — रात 2:17 की वो ट्रेन जो टाइम-टेबल में नहीं है 👻 आपको क्या लगता है, A या B? कमेंट करें!",
+  "hashtags": ["#horrorstories", "#bhootkikahani", "#mumbailocal", "#hindihorror", "#suspense", "#thriller", "#scarystories", "#reels"]
+}
