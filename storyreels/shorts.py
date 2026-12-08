@@ -68,13 +68,86 @@ def _fetch(prompt, seed, w=1080, h=1920):
     raise RuntimeError(f'HTTP {r.status_code} {r.text[:150] if not r.headers.get("content-type", "").startswith("image") else ""}')
 
 
-def make_image(prompt, path, seed, tries=4):
+# ---- Google Gemini image models (paid API key with billing; built-in safety filters; reference images keep characters consistent)
+GEMINI = 'https://generativelanguage.googleapis.com/v1beta'
+_gmodel = None
+_gdead = None          # set to the reason when the key can't make images (no billing / bad key) -> stop retrying
+
+
+class GeminiFatal(RuntimeError):
+    pass
+
+
+def gemini_image_model():
+    global _gmodel
+    if _gmodel:
+        return _gmodel
+    if os.environ.get('GEMINI_IMAGE_MODEL'):
+        _gmodel = os.environ['GEMINI_IMAGE_MODEL']; return _gmodel
+    pref = ['gemini-3.1-flash-image', 'gemini-3.1-flash-image-preview', 'gemini-2.5-flash-image', 'gemini-3.1-flash-lite-image']
+    try:
+        r = requests.get(f'{GEMINI}/models', params={'key': os.environ['GEMINI_API_KEY'], 'pageSize': 200}, timeout=30)
+        ids = [m['name'].split('/')[-1] for m in r.json().get('models', [])]
+        _gmodel = next((p for p in pref if p in ids), next((i for i in ids if 'image' in i and 'flash' in i), pref[2]))
+    except Exception:
+        _gmodel = pref[2]
+    print('gemini image model:', _gmodel)
+    return _gmodel
+
+
+def _gemini_image(prompt, refs=(), aspect='9:16'):
+    import base64
+    parts = []
+    for name, path in refs:                                    # character reference sheets
+        parts.append({'text': f'Reference image for {name} — keep exactly this face, hair, clothes and art style:'})
+        parts.append({'inline_data': {'mime_type': 'image/jpeg', 'data': base64.b64encode(open(path, 'rb').read()).decode()}})
+    parts.append({'text': prompt})
+    body = {'contents': [{'role': 'user', 'parts': parts}],
+            'generationConfig': {'responseModalities': ['IMAGE'], 'imageConfig': {'aspectRatio': aspect}}}
+    for k in range(5):
+        r = requests.post(f'{GEMINI}/models/{gemini_image_model()}:generateContent', params={'key': os.environ['GEMINI_API_KEY']},
+                          json=body, timeout=180)
+        t = r.text[:600]
+        if r.status_code == 429 and ('limit: 0' in t or 'free_tier' in t.lower()):
+            raise GeminiFatal('Gemini key has no image quota — enable billing on its Google Cloud project')
+        if r.status_code == 429 or r.status_code >= 500:
+            time.sleep(10 * (k + 1)); continue
+        if r.status_code in (400, 401, 403, 404) and any(w in t for w in ('API key', 'API_KEY', 'billing', 'PERMISSION_DENIED', 'not found', 'NOT_FOUND')):
+            raise GeminiFatal(f'Gemini image {r.status_code}: {t[:300]}')
+        if r.status_code >= 400:
+            raise RuntimeError(f'Gemini image {r.status_code}: {t[:300]}')
+        for c in r.json().get('candidates', []):
+            for p in (c.get('content') or {}).get('parts', []):
+                d = p.get('inline_data') or p.get('inlineData')
+                if d and d.get('data'):
+                    return base64.b64decode(d['data'])
+        raise RuntimeError('Gemini returned no image (blocked by safety filter?)')
+    raise RuntimeError('Gemini image: still rate-limited')
+
+
+def backend():
+    b = os.environ.get('IMAGE_BACKEND')
+    if b:
+        return b
+    return 'gemini' if os.environ.get('GEMINI_API_KEY') else 'none'   # free Pollinations is off: unsafe + off-prompt
+
+
+def make_image(prompt, path, seed, tries=4, refs=()):
     """Returns path, or None (caller shows a black screen)."""
     if os.path.exists(path):
         return path
+    global _gdead
+    be = backend()
+    if be == 'none' or (be == 'gemini' and _gdead):
+        return None
     for k in range(tries):
         try:
-            data = _fetch(prompt + ('' if k < 2 else ', modest, fully clothed, wholesome'), seed + k * 7919)
+            if be == 'gemini':
+                data = _gemini_image(prompt + ('' if k == 0 else ' Keep it family-friendly and fully clothed.'), refs)
+            else:
+                data = _fetch(prompt + ('' if k < 2 else ', modest, fully clothed, wholesome'), seed + k * 7919)
+        except GeminiFatal as e:
+            _gdead = str(e); print('IMAGE BACKEND DISABLED:', e); return None
         except Exception as e:
             print('image error:', str(e)[:160]); time.sleep(8 * (k + 1)); continue
         tmp = path + '.tmp.jpg'
@@ -108,19 +181,46 @@ def shot_prompt(short, beat):
     return f"{STYLE.get(genre, STYLE['ghost'])}. {SAFE}.{who} Shot: {desc}. {TAIL}"
 
 
+def character_sheets(short, workdir, log=print):
+    """One reference portrait per character (Gemini), reused in every shot so faces/clothes stay the same.
+    Sheets can be passed in short['sheets'] to keep characters identical across parts."""
+    sheets = dict(short.get('sheets') or {})
+    if backend() != 'gemini':
+        return {}
+    style = STYLE.get(short.get('genre', 'ghost'), STYLE['ghost'])
+    for cid, c in (short.get('characters') or {}).items():
+        if not c.get('look') or (cid in sheets and os.path.exists(sheets[cid])):
+            continue
+        p = os.path.join(workdir, f'sheet_{cid}.jpg')
+        prompt = (f"{style}. {SAFE}. Character reference sheet: full upper-body portrait of {c.get('name_en', cid)} — {c['look']}. "
+                  f"Plain dark background, neutral expression, facing the viewer, centred. No text.")
+        if make_image(prompt, p, seed_of(cid), refs=()):
+            sheets[cid] = p
+            log(f'character sheet: {cid}')
+    return sheets
+
+
 def generate_images(short, workdir, log=print):
     """One image per distinct shot; beats with same=true reuse the previous image. Returns list of paths/None."""
     os.makedirs(workdir, exist_ok=True)
     paths, prev, made = [], None, 0
     base = seed_of(short.get('story_id'), short.get('part'))
+    sheets = character_sheets(short, workdir, log)
+    short['_sheets'] = sheets
+    cap = int(os.environ.get('MAX_IMAGES', '22'))
     for i, b in enumerate(short['beats']):
         if b.get('same') and paths:
             paths.append(paths[-1]); continue
         if b.get('shot') in (None, '', 'black'):
             paths.append(None); continue
-        p = make_image(shot_prompt(short, b), os.path.join(workdir, f'shot{i:02d}.jpg'), base + i)
-        paths.append(p); prev = p; made += 1
+        if made >= cap:                                    # cost cap: reuse the last picture
+            paths.append(prev); continue
+        refs = [(short['characters'][cid].get('name_en', cid), sp) for cid, sp in sheets.items() if '{' + cid + '}' in (b.get('shot') or '')]
+        p = make_image(shot_prompt(short, b), os.path.join(workdir, f'shot{i:02d}.jpg'), base + i, refs=refs)
+        paths.append(p); prev = p or prev; made += 1
         log(f'image {i + 1}/{len(short["beats"])}: {"ok" if p else "BLACK (failed/unsafe)"}')
+    if made and not any(paths):
+        raise RuntimeError(f'No pictures could be made ({_gdead or "image backend " + backend()}) — not rendering an all-black reel')
     return paths
 
 
