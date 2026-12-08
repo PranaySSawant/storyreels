@@ -6,3 +6,6 @@ requests
 boto3
 cryptography
 edge-tts>=7
+nudenet>=3.4
+onnxruntime
+opencv-python-headless

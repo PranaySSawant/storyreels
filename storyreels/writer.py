@@ -319,3 +319,86 @@ Return JSON: {{"id": "short_latin_id", "title": "Hindi title", "brief": "one-lin
     def v(d):
         assert d['id'] and d['title'] and d['brief']
     return ask_json(SYSTEM, user, v)
+
+
+# ================================================================ v2: shot-based shorts
+SHORT_RULES = """You write viral Hindi (Devanagari) story shorts for Instagram Reels in the style of top Indian horror/story pages.
+FORMAT: 22-32 beats. Each beat = one SHORT spoken line (2-8 words, simple everyday Hindi) + one picture.
+Craft:
+- Usually first person ("मैंने...", "मेरी नानी...") from a child or young person; intimate, like telling a friend at night.
+- Open with a rule, warning or strange fact in the first 2 beats (e.g. "मुर्गा बोलने तक... आँख मत खोलना").
+- Every 3-4 beats something new must happen (a sound, a reveal, a contradiction). Build dread with sound words (छन... छन..., ठक... ठक...).
+- 1-3 jump-scare beats ("scare": true) at the biggest reveals. 2-4 "black" beats (black screen, voice only) right before reveals.
+- Short dialogue lines from characters are powerful; the narrator carries the rest.
+- End with a twist + a line that makes the viewer return (a character speaking to the viewer, e.g. "अगर संदूक देखनी है... तो कल फिर आना!") or an open question.
+- Mark 1 key word per line with *asterisks* (shown in red).
+PICTURES ("shot", ENGLISH ONLY): vary like a film — extreme close-ups (eyes, hands, feet, mouth), objects (anklet, lamp, trunk, chappals),
+places (courtyard at night, pond path with footprints, staircase), reactions (boy with eyes shut, sweat drops). Use {character_id} placeholders
+for characters so their fixed look is used. Use "same": true to keep the previous picture for the next line. Keep shots family-friendly:
+no gore, no blood, no nudity; the scary thing is shown through shadows, hair, hands, feet, eyes — never graphic.
+motion: zoom_in | zoom_out | push | pan_left | pan_right | pan_up | pan_down. fx: none | fog | drip | rain | flicker | shake."""
+
+
+def pick_concepts(genre, done_titles=(), n=6):
+    """AI picks fresh story concepts for the niche."""
+    hint = {'ghost': 'Indian horror / thriller / suspense: village folklore (chudail, pishach, brahmarakshas, daayan), haunted havelis, '
+                     'trains, highways, hostels, wells, ponds, old trunks, cursed objects, family rules from grandparents',
+            'myth': 'lesser-known dramatic episodes from Indian mythology (Ramayana, Mahabharata, Puranas) told as tight suspense stories',
+            'history': 'dramatic true episodes from Indian history (escapes, sieges, betrayals, last stands) told as suspense stories'}[genre]
+    user = f"""Suggest {n} ORIGINAL, gripping story concepts for 50-70 second Hindi reels. Niche: {hint}.
+Each must have a simple strong hook, one setting, 2-3 characters, and a twist ending that makes people comment or come back.
+Avoid these already-used titles: {json.dumps(list(done_titles)[-80:], ensure_ascii=False)}
+Return JSON: {{"concepts": [{{"title": "Hindi title (2-4 words)", "logline": "one English sentence", "hook": "Hindi opening line",
+"setting": "English", "twist": "English", "parts": 1 or 2 or 3}}]}}"""
+    def v(d):
+        assert isinstance(d.get('concepts'), list) and len(d['concepts']) >= 3, 'need a "concepts" list'
+        for c in d['concepts']:
+            assert c.get('title') and c.get('logline'), 'every concept needs title and logline'
+    return ask_json(SHORT_RULES, user, v, tries=3)['concepts']
+
+
+def validate_short(s):
+    from .tts import VOICE_STYLES as VS
+    chars = s.get('characters') or {}
+    assert isinstance(chars, dict) and chars, 'characters object required'
+    for cid, c in chars.items():
+        assert re.fullmatch(r'[a-z_]{2,20}', cid), f'bad character id {cid}'
+        assert c.get('voice') in VS, f'voice for {cid} must be one of {list(VS)}'
+        assert not re.search('[ऀ-ॿ]', c.get('look', '')), f'look for {cid} must be ENGLISH'
+    if s.get('narrator_voice') not in VS:
+        s['narrator_voice'] = 'child'
+    beats = s.get('beats') or []
+    assert 18 <= len(beats) <= 36, f'need 18-36 beats, got {len(beats)}'
+    for n, b in enumerate(beats, 1):
+        if b.get('speaker') not in chars and b.get('speaker') != 'narrator':
+            b['speaker'] = 'narrator'
+        t = (b.get('text') or '').replace('*', '').strip()
+        assert t and len(t.split()) <= 12, f'beat {n}: text must be 1-12 words'
+        if n == 1:
+            b.pop('same', None)
+        if not b.get('same'):
+            sh = b.get('shot') or 'black'
+            b['shot'] = sh
+            assert sh == 'black' or not re.search('[ऀ-ॿ]', sh), f'beat {n}: shot must be ENGLISH'
+        b['motion'] = b.get('motion') if b.get('motion') in ('zoom_in', 'zoom_out', 'push', 'pan_left', 'pan_right', 'pan_up', 'pan_down') else 'zoom_in'
+        b['fx'] = b.get('fx') if b.get('fx') in ('none', 'fog', 'drip', 'rain', 'flicker', 'shake') else 'none'
+    assert s.get('title') and s.get('caption'), 'title and caption required'
+
+
+def write_short(concept, genre='ghost', part=1, total_parts=1, prev_summary=None):
+    user = f"""Write part {part} of {total_parts} of this {genre} short.
+Concept: {json.dumps(concept, ensure_ascii=False)}
+{'Previous part ended: ' + prev_summary + ' — start with a 1-beat recap.' if prev_summary else ''}
+{'This is NOT the last part: end on a cliffhanger and a line that makes viewers come back for the next part.' if part < total_parts else 'Final part: pay off the mystery with a chilling twist.'}
+Return JSON:
+{{"title": "Hindi title", "narrator_voice": "child" | "young_man" | "young_woman" | "narrator",
+  "characters": {{"id": {{"name": "Hindi name", "name_en": "English name", "voice": one of {list(__import__('storyreels.tts', fromlist=['x']).VOICE_STYLES)},
+                    "look": "ENGLISH fixed appearance: age, face, hair, clothes, colours (20-35 words)"}}}},
+  "beats": [{{"speaker": "narrator" or character id, "text": "Hindi line", "shot": "ENGLISH picture description" or "black", "same": false,
+             "motion": "...", "fx": "...", "scare": false}}],
+  "caption": "Hindi Instagram caption with the hook question and a call to comment",
+  "hashtags": ["#..."],
+  "summary_for_next": "one English sentence on how this part ends"}}"""
+    s = ask_json(SHORT_RULES, user, validate_short, tries=4)
+    s.update(genre=genre, part=part, total_parts=total_parts, loop=True)
+    return s

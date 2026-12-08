@@ -2,30 +2,30 @@ name: selftest
 on:
   workflow_dispatch:
     inputs:
-      source:
-        description: 'catalog or wiki'
-        default: 'catalog'
-      after_genre:
-        description: 'genre before the trial one (ghost -> myth, myth -> history, history -> ghost)'
+      short:
+        description: 'short JSON to render (job A)'
+        default: 'examples/demo_short.json'
+      genre:
+        description: 'genre for the AI-picked short (job B): ghost / myth / history'
         default: 'ghost'
-      episode:
-        description: 'render this episode JSON from the repo instead of writing a new one'
-        default: ''
 permissions:
   contents: write
+env:
+  RENDER_SCALE: '2'
+  PIPER_VOICES_DIR: ${{ github.workspace }}/voices
+  GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+  GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+  POLLINATIONS_KEY: ${{ secrets.POLLINATIONS_KEY }}
+  GH_TOKEN: ${{ github.token }}
 jobs:
-  trial:
+  short:
+    strategy:
+      fail-fast: false
+      matrix:
+        which: [given, ai]
     runs-on: ubuntu-latest
-    timeout-minutes: 45
-    env:
-      DATA_DIR: ${{ github.workspace }}/trial
-      PIPER_VOICES_DIR: ${{ github.workspace }}/voices
-      RENDER_SCALE: '3'
-      GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      GITHUB_TOKEN: ${{ github.token }}
-      GH_TOKEN: ${{ github.token }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -39,38 +39,27 @@ jobs:
       - uses: actions/cache@v4
         with: {path: voices, key: piper-hi-voices-v1}
       - run: pip install -q -r requirements.txt && bash scripts/get_voices.sh voices && mkdir -p trial
-      - name: Trial reel — does not touch live state; result is a PRIVATE draft release
+      - name: Make the short
         run: |
-          git fetch -q origin state
           python - <<'PY'
-          import json, subprocess, os
-          from storyreels import main, writer, render, notify
-          if '${{ inputs.episode }}':
-              ep = json.load(open('${{ inputs.episode }}'))
-              mp4, cover, dur = render.render_episode(ep, 'trial/work', 'trial/TEST_' + ep['story_id'] + '.mp4')
-              print('rendered', round(dur, 1), 's')
-              json.dump(ep, open('trial/episode.json', 'w'), ensure_ascii=False, indent=1)
-              raise SystemExit(0)
-          st = json.loads(subprocess.check_output(['git', 'show', 'origin/state:state.json']))
-          st['next_source'] = '${{ inputs.source }}'
-          st['last_genre'] = '${{ inputs.after_genre }}'
-          sid, title, brief, genre, wt = main.next_story(st)
-          print('TRIAL STORY:', genre, sid, title, '|', wt, '|', brief)
-          plan = writer.plan_series(title, brief, genre, sid, wt)
-          print('PLAN:', plan['story_title'], plan['total_parts'], 'parts; source:', plan.get('reference_source'))
-          ep = writer.write_episode(plan, 1, None, genre)
-          ep['story_id'] = sid
-          print('HOOK:', ep['hook'])
-          e = render.Episode(ep, 'trial/x')
-          for l in e.lines:
-              sh = l['shot']
-              print('LINE:', l['speaker'], '|', sh['type'], sh.get('char') or sh.get('kind') or sh.get('hero') or '', sh.get('mood', ''), '|', l['text'])
-          mp4, cover, dur = render.render_episode(ep, 'trial/work', 'trial/TEST_' + sid + '.mp4')
-          print('rendered', round(dur, 1), 's')
-          json.dump(ep, open('trial/episode.json', 'w'), ensure_ascii=False, indent=1)
+          import json, os
+          from storyreels import shorts, writer
+          if '${{ matrix.which }}' == 'given':
+              s = json.load(open('${{ inputs.short }}'))
+          else:
+              cs = writer.pick_concepts('${{ inputs.genre }}')
+              for c in cs:
+                  print('CONCEPT:', c.get('title'), '|', c.get('logline'), '|', c.get('twist'))
+              c = cs[0]
+              s = writer.write_short(c, '${{ inputs.genre }}', 1, int(c.get('parts') or 1))
+              s['story_id'] = 'ai_' + str(abs(hash(c['title'])) % 10**6)
+              for b in s['beats']:
+                  print('BEAT:', b.get('speaker'), '|', b.get('text'), '|', 'SAME' if b.get('same') else b.get('shot'))
+          mp4, cover, dur = shorts.render_short(s, 'trial/work', 'trial/TEST_${{ matrix.which }}.mp4')
+          json.dump(s, open('trial/short.json', 'w'), ensure_ascii=False, indent=1)
           PY
-      - name: Save as PRIVATE draft release (only visible to you)
+      - name: Save as PRIVATE draft release
         run: |
-          f=$(ls trial/TEST_*.mp4 | grep -v _4k | head -1); tag="test-$(date +%s)"
-          gh release create "$tag" --draft --title "TEST (private draft)" --notes "trial render" "$f" trial/episode.json
+          tag="test-${{ matrix.which }}-$(date +%s)"
+          gh release create "$tag" --draft --title "TEST ${{ matrix.which }} (private draft)" --notes "trial" trial/TEST_${{ matrix.which }}.mp4 trial/short.json
           echo "DRAFT: $tag"

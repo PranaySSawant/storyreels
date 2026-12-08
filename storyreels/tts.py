@@ -23,6 +23,8 @@ VOICE_STYLES = {
     'young_woman': ('hi-IN-SwaraNeural', '+4%', '+6Hz', 'priyamvada', 1.5, 1.02, ''),
     'old_woman':   ('hi-IN-SwaraNeural', '-8%', '-8Hz', 'priyamvada', -2.0, 0.92, ''),
     'child':       ('hi-IN-SwaraNeural', '+6%', '+18Hz', 'pratham', 4.0, 1.08, ''),
+    'ghost_female': ('hi-IN-SwaraNeural', '-14%', '-10Hz', 'priyamvada', -2.0, 0.88, ',aecho=0.8:0.7:120|240:0.35|0.2'),
+    'whisper':     ('hi-IN-SwaraNeural', '-8%', '-4Hz', 'priyamvada', 0.0, 0.92, ''),
 }
 # clean, broadcast-style finish (no artificial room/echo): gentle warmth + light compression
 FINISH = 'highpass=f=60,equalizer=f=160:t=q:w=1:g=1.5,acompressor=threshold=-20dB:ratio=2:attack=15:release=200,loudnorm=I=-16:TP=-1.5'
