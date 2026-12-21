@@ -339,12 +339,36 @@ no gore, no blood, no nudity; the scary thing is shown through shadows, hair, ha
 motion: zoom_in | zoom_out | push | pan_left | pan_right | pan_up | pan_down. fx: none | fog | drip | rain | flicker | shake."""
 
 
+EPIC_RULES = """You write viral Hindi (Devanagari) episodes of epic audio-drama serials for Instagram Reels, like the big Indian audio-drama apps.
+FORMAT: 22-30 beats. Each beat = one SHORT spoken line (2-10 words, strong simple Hindi) + one picture.
+Craft:
+- Deep third-person narrator ("narrator") carries the story; heroes, mentors and villains speak short, punchy dialogue lines.
+- Beat 1 is a hook QUESTION to the viewer ("सोचो... अगर तुम्हारा पूरा जीवन एक *झूठ* निकले?").
+- Big stakes: a hidden lineage or power, a prophecy, a curse, an ancient weapon, a ruthless villain hunting the hero.
+- Every 3-4 beats a reveal or turn. 1-3 "scare": true beats on the biggest hits (power awakening, villain arrives, shocking line).
+- 2-3 "black" beats (voice only) right before reveals — a voice from the darkness is powerful.
+- End on a CLIFFHANGER + call to comment / watch the next part ("कमेंट करो... वीर *कौन* है?").
+- Original characters and kingdoms only (no real gods as characters, no copying existing shows). Mark 1 key word per line with *asterisks*.
+PICTURES ("shot", ENGLISH ONLY): describe a cinematic film frame — wide establishing shots (fort on a cliff under an eclipse), low-angle hero
+and villain shots, extreme close-ups (eyes, hands on a sword hilt), magic (blue fire, glowing runes), crowds of soldiers with torches.
+Use {character_id} placeholders so each character keeps a fixed look. "same": true keeps the previous picture. Everyone fully clothed in
+armour, robes or kurtas; no gore, no blood, no nudity.
+motion: zoom_in | zoom_out | push | pan_left | pan_right | pan_up | pan_down. fx: none | fog | drip | rain | flicker | shake."""
+
+
+def rules_for(genre):
+    return SHORT_RULES if genre == 'ghost' else EPIC_RULES
+
+
 def pick_concepts(genre, done_titles=(), n=6):
     """AI picks fresh story concepts for the niche."""
     hint = {'ghost': 'Indian horror / thriller / suspense: village folklore (chudail, pishach, brahmarakshas, daayan), haunted havelis, '
                      'trains, highways, hostels, wells, ponds, old trunks, cursed objects, family rules from grandparents',
             'myth': 'lesser-known dramatic episodes from Indian mythology (Ramayana, Mahabharata, Puranas) told as tight suspense stories',
-            'history': 'dramatic true episodes from Indian history (escapes, sieges, betrayals, last stands) told as suspense stories'}[genre]
+            'history': 'dramatic true episodes from Indian history (escapes, sieges, betrayals, last stands) told as suspense stories',
+            'fantasy': 'ORIGINAL Indian epic fantasy serials like top audio-drama apps: an ordinary young hero discovers a hidden royal lineage or '
+                       'power, ancient kingdoms, nagas, celestial weapons, rishis, asuras, curses and prophecies, a ruthless villain; every part '
+                       'ends on a cliffhanger'}[genre]
     user = f"""Suggest {n} ORIGINAL, gripping story concepts for 50-70 second Hindi reels. Niche: {hint}.
 Each must have a simple strong hook, one setting, 2-3 characters, and a twist ending that makes people comment or come back.
 Avoid these already-used titles: {json.dumps(list(done_titles)[-80:], ensure_ascii=False)}
@@ -354,7 +378,7 @@ Return JSON: {{"concepts": [{{"title": "Hindi title (2-4 words)", "logline": "on
         assert isinstance(d.get('concepts'), list) and len(d['concepts']) >= 3, 'need a "concepts" list'
         for c in d['concepts']:
             assert c.get('title') and c.get('logline'), 'every concept needs title and logline'
-    return ask_json(SHORT_RULES, user, v, tries=3)['concepts']
+    return ask_json(rules_for(genre), user, v, tries=3)['concepts']
 
 
 def validate_short(s):
@@ -389,7 +413,7 @@ def write_short(concept, genre='ghost', part=1, total_parts=1, prev_summary=None
     user = f"""Write part {part} of {total_parts} of this {genre} short.
 Concept: {json.dumps(concept, ensure_ascii=False)}
 {'Previous part ended: ' + prev_summary + ' — start with a 1-beat recap.' if prev_summary else ''}
-{'This is NOT the last part: end on a cliffhanger and a line that makes viewers come back for the next part.' if part < total_parts else 'Final part: pay off the mystery with a chilling twist.'}
+{'This is NOT the last part: end on a cliffhanger and a line that makes viewers come back for the next part.' if part < total_parts else ('Final part: pay off the mystery with a chilling twist.' if genre == 'ghost' else 'Final part of this arc: a big payoff, then a hook for the next arc.')}
 Return JSON:
 {{"title": "Hindi title", "narrator_voice": "child" | "young_man" | "young_woman" | "narrator",
   "characters": {{"id": {{"name": "Hindi name", "name_en": "English name", "voice": one of {list(__import__('storyreels.tts', fromlist=['x']).VOICE_STYLES)},
@@ -399,6 +423,6 @@ Return JSON:
   "caption": "Hindi Instagram caption with the hook question and a call to comment",
   "hashtags": ["#..."],
   "summary_for_next": "one English sentence on how this part ends"}}"""
-    s = ask_json(SHORT_RULES, user, validate_short, tries=4)
+    s = ask_json(rules_for(genre), user, validate_short, tries=4)
     s.update(genre=genre, part=part, total_parts=total_parts, loop=True)
     return s

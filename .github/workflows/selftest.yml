@@ -6,8 +6,14 @@ on:
         description: 'short JSON to render (job A)'
         default: 'examples/demo_short.json'
       genre:
-        description: 'genre for the AI-picked short (job B): ghost / myth / history'
-        default: 'ghost'
+        description: 'genre for the AI-picked short (job B): fantasy / myth / history / ghost'
+        default: 'fantasy'
+      images:
+        description: 'picture source: gemini (paid key) / pollinations (free preview) / none'
+        default: 'gemini'
+      art:
+        description: 'art style: cinematic / cartoon'
+        default: 'cinematic'
 permissions:
   contents: write
 env:
@@ -18,6 +24,8 @@ env:
   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   POLLINATIONS_KEY: ${{ secrets.POLLINATIONS_KEY }}
   GH_TOKEN: ${{ github.token }}
+  IMAGE_BACKEND: ${{ inputs.images }}
+  ART_STYLE: ${{ inputs.art }}
 jobs:
   short:
     strategy:
@@ -58,6 +66,9 @@ jobs:
           mp4, cover, dur = shorts.render_short(s, 'trial/work', 'trial/TEST_${{ matrix.which }}.mp4')
           json.dump(s, open('trial/short.json', 'w'), ensure_ascii=False, indent=1)
           PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: 'test-${{ matrix.which }}', path: 'trial/*.mp4', retention-days: 5, if-no-files-found: ignore}
       - name: Save as PRIVATE draft release
         run: |
           tag="test-${{ matrix.which }}-$(date +%s)"

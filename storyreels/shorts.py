@@ -18,7 +18,7 @@ LATIN = os.environ.get('FONT_LATIN', '/usr/share/fonts/truetype/noto/NotoSans-Bo
 HANDLE = os.environ.get('IG_HANDLE', '@kahaniyapuranii')
 RED = (235, 40, 40); WHITE = (250, 248, 242)
 
-STYLE = {
+CARTOON = {
     'ghost': 'Indian horror cartoon animation still, 2D illustration with clean bold outlines, flat colours with soft cel shading, '
              'expressive cartoon characters, dark moody night lighting, deep blues and warm lamp glow, cinematic framing',
     'myth': 'Indian mythology cartoon animation still, 2D illustration with clean bold outlines, flat colours with soft cel shading, '
@@ -26,7 +26,28 @@ STYLE = {
     'history': 'Indian historical cartoon animation still, 2D illustration with clean bold outlines, flat colours with soft cel shading, '
                'expressive cartoon characters, period costumes, dramatic lighting, cinematic framing',
 }
-SAFE = 'family-friendly, everyone fully clothed in modest traditional clothes, no nudity, no gore, no blood'
+# audio-drama-app look: photoreal epic film stills, teal shadows + gold highlights
+CINEMATIC = {
+    'fantasy': 'Cinematic photorealistic film still from an epic Indian fantasy series, hyper-detailed digital art, ancient Indian kingdom, '
+               'ornate gold and dark iron armour, rich fabrics, dramatic rim lighting, volumetric haze and god rays, deep teal shadows and '
+               'warm golden highlights, shallow depth of field, anamorphic lens, high-contrast blockbuster colour grade',
+    'myth': 'Cinematic photorealistic film still from an epic Indian mythological series, hyper-detailed digital art, grand ancient temples and palaces, '
+            'ornate gold jewellery and armour, dramatic rim lighting, volumetric haze and god rays, deep teal shadows and warm golden highlights, '
+            'shallow depth of field, anamorphic lens, high-contrast blockbuster colour grade',
+    'history': 'Cinematic photorealistic film still from an epic Indian historical drama, hyper-detailed, period-accurate costumes, armour and forts, '
+               'dramatic rim lighting, dust and smoke haze, deep teal shadows and warm golden highlights, shallow depth of field, anamorphic lens, '
+               'high-contrast blockbuster colour grade',
+    'ghost': 'Cinematic photorealistic still from an Indian horror film, hyper-detailed, cold blue moonlight and warm oil-lamp glow, thick fog, '
+             'deep shadows, eerie atmosphere, shallow depth of field, anamorphic lens, desaturated teal colour grade',
+}
+STYLE = CINEMATIC if os.environ.get('ART_STYLE', 'cinematic') == 'cinematic' else CARTOON
+
+
+def style_for(genre):
+    return STYLE.get(genre) or STYLE.get('myth') or STYLE['ghost']
+
+
+SAFE = 'family-friendly, everyone fully clothed (armour, robes, kurta, saree), no nudity, no gore, no blood'
 TAIL = 'vertical 9:16 frame, single scene, no text, no letters, no watermark, no border'
 
 # ---------------------------------------------------------------- images + safety
@@ -52,7 +73,7 @@ def is_safe(path):
 
 def _fetch(prompt, seed, w=1080, h=1920):
     key = os.environ.get('POLLINATIONS_KEY')
-    gap = 6 if key else 16
+    gap = 6 if key else 47          # anonymous tier: 1 image / 45 s per IP
     wait = gap - (time.time() - _last[0])
     if wait > 0:
         time.sleep(wait)
@@ -178,7 +199,7 @@ def shot_prompt(short, beat):
             desc = desc.replace(tag, c.get('name_en', cid))
             looks.append(f"{c.get('name_en', cid)}: {c.get('look', '')}")
     who = (' Characters — ' + '; '.join(looks) + '.') if looks else ''
-    return f"{STYLE.get(genre, STYLE['ghost'])}. {SAFE}.{who} Shot: {desc}. {TAIL}"
+    return f"{style_for(genre)}. {SAFE}.{who} Shot: {desc}. {TAIL}"
 
 
 def character_sheets(short, workdir, log=print):
@@ -187,7 +208,7 @@ def character_sheets(short, workdir, log=print):
     sheets = dict(short.get('sheets') or {})
     if backend() != 'gemini':
         return {}
-    style = STYLE.get(short.get('genre', 'ghost'), STYLE['ghost'])
+    style = style_for(short.get('genre', 'ghost'))
     for cid, c in (short.get('characters') or {}).items():
         if not c.get('look') or (cid in sheets and os.path.exists(sheets[cid])):
             continue
@@ -316,7 +337,7 @@ class Short:
         scares = [self.starts[i] for i, b in enumerate(self.beats) if b.get('scare')]
         intense = [self.spans[i] for i, b in enumerate(self.beats) if b.get('scare') or b.get('fx') == 'shake']
         audio.build_mix(self.total, [(f'{self.wd}/v{i:02d}.wav', s) for i, s in enumerate(self.starts)], intense, [0.05], [],
-                        [], out, seed=seed_of(self.s.get('story_id')), genre=self.genre, stings=scares)
+                        [], out, seed=seed_of(self.s.get('story_id')), genre={'fantasy': 'history'}.get(self.genre, self.genre), stings=scares)
 
     def prepare(self, images):
         self.images = images
