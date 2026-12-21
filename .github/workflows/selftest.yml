@@ -14,6 +14,9 @@ on:
       art:
         description: 'art style: cinematic / cartoon'
         default: 'cinematic'
+      jobs:
+        description: 'which jobs to run, JSON list'
+        default: '["given","ai"]'
 permissions:
   contents: write
 env:
@@ -31,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        which: [given, ai]
+        which: ${{ fromJSON(inputs.jobs) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:

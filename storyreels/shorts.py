@@ -188,18 +188,40 @@ def seed_of(*xs):
     return int(hashlib.md5('|'.join(map(str, xs)).encode()).hexdigest()[:8], 16) % 900000 + 1000
 
 
+SHORT_STYLE = {   # free models only read ~70 tokens: subject first, then a compact style
+    'fantasy': 'cinematic photorealistic epic Indian fantasy film still, dramatic rim light, haze, teal and gold colour grade',
+    'myth': 'cinematic photorealistic epic Indian mythological film still, dramatic rim light, haze, teal and gold colour grade',
+    'history': 'cinematic photorealistic Indian historical epic film still, dramatic light, dust haze, teal and gold colour grade',
+    'ghost': 'cinematic photorealistic Indian horror film still, cold moonlight, fog, deep shadows',
+}
+
+
+def _short_look(look, n=14):
+    w = look.replace(',', '').split()
+    return ' '.join(w[:n])
+
+
 def shot_prompt(short, beat):
+    """Subject first (what is in the frame), then who the characters are, then the style."""
     genre = short.get('genre', 'ghost')
     chars = short.get('characters', {})
     desc = beat['shot']
+    compact = backend() != 'gemini'
     looks = []
     for cid, c in chars.items():                # {id} placeholders -> fixed character description
         tag = '{' + cid + '}'
         if tag in desc:
-            desc = desc.replace(tag, c.get('name_en', cid))
-            looks.append(f"{c.get('name_en', cid)}: {c.get('look', '')}")
+            name = c.get('name_en', cid)
+            if compact and c.get('look'):
+                desc = desc.replace(tag, f"{name} ({_short_look(c['look'])})", 1).replace(tag, name)
+            else:
+                desc = desc.replace(tag, name)
+                looks.append(f"{name}: {c.get('look', '')}")
+    if compact:
+        style = SHORT_STYLE.get(genre, SHORT_STYLE['myth']) if STYLE is CINEMATIC else style_for(genre)
+        return f"{desc}. {style}, fully clothed, no text"
     who = (' Characters — ' + '; '.join(looks) + '.') if looks else ''
-    return f"{style_for(genre)}. {SAFE}.{who} Shot: {desc}. {TAIL}"
+    return f"Shot: {desc}.{who} Style: {style_for(genre)}. {SAFE}. {TAIL}"
 
 
 def character_sheets(short, workdir, log=print):
