@@ -196,9 +196,10 @@ SHORT_STYLE = {   # free models only read ~70 tokens: subject first, then a comp
 }
 
 
-def _short_look(look, n=14):
+def _short_look(look, head=6, tail=9):
+    """Who they are (start of the look) + what they wear (end of the look) — free models drop the rest."""
     w = look.replace(',', '').split()
-    return ' '.join(w[:n])
+    return ' '.join(w if len(w) <= head + tail else w[:head] + w[-tail:])
 
 
 def shot_prompt(short, beat):
